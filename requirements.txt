@@ -1,0 +1,12 @@
+opencv-python
+Pillow
+numpy
+pandas
+matplotlib
+seaborn
+tqdm
+torch
+transformers
+openai
+google-generativeai
+streamlit

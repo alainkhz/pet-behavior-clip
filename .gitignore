@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+*.pytest_cache/
+
+# Virtual env
+.venv/
+env/
+
+# Data
+ui_output/
+
+# IDE
+.vscode/
+
+# Streamlit temp
+.streamlit/
+
+# Config
+*.env
