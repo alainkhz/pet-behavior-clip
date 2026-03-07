@@ -6,7 +6,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import torch
 from PIL import Image
-from transformers import CLIPModel, CLIPProcessor
+from transformers import AutoProcessor, AutoModel
+
+# SigLIP uses sigmoid contrastive loss during training (not softmax), so it has no logit_scale;
+# zero-shot inference still works via cosine similarity followed by softmax over candidate classes.
 
 from .labels import LabelSpace
 
@@ -32,16 +35,16 @@ def _auto_device(requested: Optional[str]) -> str:
 class CLIPZeroShotClassifier:
     def __init__(
         self,
-        model_name: str,
         label_space: LabelSpace,
+        model_name: str = "google/siglip-base-patch16-224",
         *,
         device: Optional[str] = None,
     ) -> None:
         self.device = _auto_device(device)
         self.label_space = label_space
 
-        self.processor = CLIPProcessor.from_pretrained(model_name)
-        self.model = CLIPModel.from_pretrained(model_name).to(self.device)
+        self.processor = AutoProcessor.from_pretrained(model_name)
+        self.model = AutoModel.from_pretrained(model_name).to(self.device)
         self.model.eval()
 
         with torch.no_grad():
@@ -52,19 +55,14 @@ class CLIPZeroShotClassifier:
                 padding=True,
             )
             text_inputs = {k: v.to(self.device) for k, v in text_inputs.items()}
-            text_out = self.model.get_text_features(**text_inputs)
+            text_out = self.model.text_model(**text_inputs)
 
-            if isinstance(text_out, torch.Tensor):
-                text_feats = text_out
-            elif hasattr(text_out, "text_embeds"):
-                text_feats = text_out.text_embeds
-            elif hasattr(text_out, "pooler_output") and text_out.pooler_output is not None:
+            if hasattr(text_out, "pooler_output") and text_out.pooler_output is not None:
                 text_feats = text_out.pooler_output
             elif hasattr(text_out, "last_hidden_state"):
-                # mean pool over sequence dimension
                 text_feats = text_out.last_hidden_state.mean(dim=1)
             else:
-                raise TypeError(f"Unsupported text output type from CLIPModel: {type(text_out)}")
+                raise TypeError(f"Unsupported text output type from SigLIPModel: {type(text_out)}")
 
             text_feats = text_feats / text_feats.norm(dim=-1, keepdim=True)
             self.text_features = text_feats
@@ -78,31 +76,25 @@ class CLIPZeroShotClassifier:
     ) -> FramePrediction:
         inputs = self.processor(images=image_rgb, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        img_out = self.model.get_image_features(**inputs)
+        img_out = self.model.vision_model(**inputs)
 
-        if isinstance(img_out, torch.Tensor):
-            image_features = img_out
-        elif hasattr(img_out, "image_embeds"):
-            image_features = img_out.image_embeds
-        elif hasattr(img_out, "pooler_output") and img_out.pooler_output is not None:
+        if hasattr(img_out, "pooler_output") and img_out.pooler_output is not None:
             image_features = img_out.pooler_output
         elif hasattr(img_out, "last_hidden_state"):
             image_features = img_out.last_hidden_state.mean(dim=1)
         else:
-            raise TypeError(f"Unsupported image output type from CLIPModel: {type(img_out)}")
+            raise TypeError(f"Unsupported image output type from SigLIPModel: {type(img_out)}")
 
         image_features = image_features / image_features.norm(dim=-1, keepdim=True)
 
-        # cosine similarity scaled
-        logit_scale = self.model.logit_scale.exp()
-        logits = (logit_scale * image_features @ self.text_features.T).squeeze(0)
+        # cosine similarity directly (no logit_scale — SigLIP uses sigmoid loss, not softmax)
+        logits = (image_features @ self.text_features.T).squeeze(0)
         probs_text = torch.softmax(logits, dim=-1).detach().float().cpu().numpy()
 
         probs_by_group: Dict[str, float] = {}
         for g, idxs in self.label_space.group_to_indices.items():
             probs_by_group[g] = float(probs_text[idxs].sum())
 
-        # normalize again in case of numeric drift (should already sum to 1)
         denom = sum(probs_by_group.values())
         if denom > 0:
             for k in list(probs_by_group.keys()):
@@ -135,22 +127,17 @@ class CLIPZeroShotClassifier:
             inputs = self.processor(images=list(chunk), return_tensors="pt")
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             with torch.no_grad():
-                img_out = self.model.get_image_features(**inputs)
+                img_out = self.model.vision_model(**inputs)
 
-                if isinstance(img_out, torch.Tensor):
-                    image_features = img_out
-                elif hasattr(img_out, "image_embeds"):
-                    image_features = img_out.image_embeds
-                elif hasattr(img_out, "pooler_output") and img_out.pooler_output is not None:
+                if hasattr(img_out, "pooler_output") and img_out.pooler_output is not None:
                     image_features = img_out.pooler_output
                 elif hasattr(img_out, "last_hidden_state"):
                     image_features = img_out.last_hidden_state.mean(dim=1)
                 else:
-                    raise TypeError(f"Unsupported image output type from CLIPModel: {type(img_out)}")
+                    raise TypeError(f"Unsupported image output type from SigLIPModel: {type(img_out)}")
 
                 image_features = image_features / image_features.norm(dim=-1, keepdim=True)
-                logit_scale = self.model.logit_scale.exp()
-                logits = logit_scale * (image_features @ self.text_features.T)
+                logits = image_features @ self.text_features.T
                 probs_text = torch.softmax(logits, dim=-1).detach().float().cpu().numpy()
 
             for row in probs_text:
@@ -183,4 +170,3 @@ def probs_vector(
     group_order: Sequence[str],
 ) -> np.ndarray:
     return np.array([float(pred.probs_by_group.get(g, 0.0)) for g in group_order], dtype=np.float32)
-

@@ -70,24 +70,24 @@ def main() -> None:
     st.title("🐶 Pet Behavior CLIP 分析 UI")
 
     with st.sidebar:
-        st.header("輸入與參數")
-        uploaded = st.file_uploader("上傳影片檔 (MP4 等)", type=["mp4", "avi", "mov", "mkv"])
+        st.header("設置")
+        uploaded = st.file_uploader("上傳影片 (MP4、AVI 等)", type=["mp4", "avi", "mov", "mkv"])
         default_out = PROJECT_ROOT / "ui_output"
-        outdir = st.text_input("輸出資料夾", str(default_out))
+        outdir = st.text_input("儲存位置", str(default_out))
 
-        frame_interval = st.number_input("幀抽取間隔（每 N 幀取 1）", min_value=1, max_value=200, value=5)
+        frame_interval = st.number_input("每幾幀取一張", min_value=1, max_value=200, value=5)
         confidence_threshold = st.slider(
-            "分類信心閾值", min_value=0.1, max_value=0.9, value=0.35, step=0.01
+            "信心度要求 (0 = 接受所有，1 = 只接受最確定)", min_value=0.1, max_value=0.9, value=0.35, step=0.01
         )
-        smooth_method = st.selectbox("平滑方法", options=["softmax", "majority", "none"], index=0)
-        smooth_window_seconds = st.slider("平滑視窗大小（秒）", min_value=1.0, max_value=30.0, value=5.0, step=1.0)
-        include_no_dog = st.checkbox("加入 No Dog Detected 類別", value=True)
+        smooth_method = st.selectbox("平滑方式", options=["softmax", "majority", "none"], index=0)
+        smooth_window_seconds = st.slider("平滑時間範圍 (秒)", min_value=1.0, max_value=30.0, value=5.0, step=1.0)
+        include_no_dog = st.checkbox("包含『未偵測到狗』判斷", value=True)
 
         st.markdown("---")
-        st.subheader("LLM 報告（可選）")
-        use_llm = st.checkbox("啟用 LLM 報告", value=False)
+        st.subheader("AI 報告 (可選)")
+        use_llm = st.checkbox("啟用 AI 總結報告", value=False)
         llm_provider = st.selectbox(
-            "LLM 服務商",
+            "AI 服務",
             options=["openai", "gemini", "openrouter"],
             format_func=lambda x: "OpenAI" if x == "openai" else ("Gemini" if x == "gemini" else "OpenRouter"),
             index=0,
@@ -98,15 +98,15 @@ def main() -> None:
             default_model = "gemini-2.0-flash"
         else:
             default_model = "gpt-4o-mini"  # generic OpenRouter default
-        llm_model = st.text_input("LLM 模型名稱", value=default_model)
-        llm_temperature = st.slider("LLM 溫度", min_value=0.0, max_value=1.0, value=0.4, step=0.05)
-        llm_max_tokens = st.number_input("LLM 回覆上限 tokens", min_value=64, max_value=4000, value=700, step=32)
+        llm_model = st.text_input("AI 模型", value=default_model)
+        llm_temperature = st.slider("創意度 (越高越創意，越低越保守)", min_value=0.0, max_value=1.0, value=0.4, step=0.05)
+        llm_max_tokens = st.number_input("回覆長度上限", min_value=64, max_value=4000, value=700, step=32)
         llm_system_prompt = st.text_area(
-            "自訂 system prompt（留空用預設）",
+            "自訂提示詞 (留空用預設)",
             value="",
             height=100,
         )
-        user_question = st.text_input("對 AI 問題（例如：今天狗活動量正常嗎？）", value="")
+        user_question = st.text_input("提問 (例如：今天狗活動量正常嗎？)", value="")
 
         run_btn = st.button("開始分析", type="primary", use_container_width=True)
 

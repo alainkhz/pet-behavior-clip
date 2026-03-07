@@ -31,7 +31,7 @@ class AnalyzerConfig:
     smooth_window_seconds: float = 5.0
 
     device: Optional[str] = None  # None -> auto
-    clip_model_name: str = "openai/clip-vit-base-patch32"
+    clip_model_name: str = "google/siglip-base-patch16-224"
 
     anomaly_rules: Dict[str, Any] = field(
         default_factory=lambda: {
@@ -43,4 +43,3 @@ class AnalyzerConfig:
 
     llm: LLMConfig = field(default_factory=LLMConfig)
     ask: Optional[str] = None
-
